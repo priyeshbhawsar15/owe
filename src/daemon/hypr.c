@@ -312,10 +312,36 @@ bool owed_hypr_animations_off(struct owed_hypr *h) { return h && h->animations_o
 int owed_hypr_monitor_count(struct owed_hypr *h) { return h ? h->monitor_count : 0; }
 const char *owed_hypr_covered_names(struct owed_hypr *h) { return h ? h->covered : ""; }
 
+/* The shell's background layer sits at the Background level (0). Its clear
+ * click layer (Bottom) and the startup cover (Overlay) share the namespace. */
+static bool shell_background_mapped(struct owed_hypr *h) {
+    yyjson_doc *doc = NULL;
+    bool mapped = false;
+    if (request_doc(h, "layers", &doc, true) != 0) return false;
+    yyjson_val *root = yyjson_doc_get_root(doc), *key, *monitor;
+    yyjson_obj_iter it = yyjson_obj_iter_with(root);
+    while (!mapped && (key = yyjson_obj_iter_next(&it))) {
+        monitor = yyjson_obj_iter_get_val(key);
+        yyjson_val *layers = yyjson_obj_get(yyjson_obj_get(monitor, "levels"), "0");
+        size_t i, n;
+        yyjson_val *layer;
+        yyjson_arr_foreach(layers, i, n, layer) {
+            const char *ns = yyjson_get_str(yyjson_obj_get(layer, "namespace"));
+            if (ns && strcmp(ns, "omarchy-background") == 0) {
+                mapped = true;
+                break;
+            }
+        }
+    }
+    yyjson_doc_free(doc);
+    return mapped;
+}
+
 bool owed_hypr_take_shell_background_opened(struct owed_hypr *h) {
     bool opened = h && h->shell_background_opened;
-    if (h) h->shell_background_opened = false;
-    return opened;
+    if (!opened) return false;
+    h->shell_background_opened = false;
+    return shell_background_mapped(h);
 }
 
 yyjson_doc *owed_hypr_monitors_doc(struct owed_hypr *h) {

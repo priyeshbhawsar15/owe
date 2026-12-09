@@ -37,6 +37,7 @@ class FakeHyprland:
     def __init__(self, directory):
         self.directory = directory
         self.monitors = DESK
+        self.layers = {}
         self.events = []
         self.lock = threading.Lock()
         directory.mkdir(parents=True)
@@ -66,6 +67,8 @@ class FakeHyprland:
                     reply = json.dumps(self.monitors)
                 elif request == "j/clients":
                     reply = "[]"
+                elif request == "j/layers":
+                    reply = json.dumps(self.layers)
                 else:
                     reply = '{"int": 1}'
             client.sendall(reply.encode())
@@ -73,6 +76,12 @@ class FakeHyprland:
     def _serve_event(self, client):
         with self.lock:
             self.events.append(client)
+
+    def set_layers(self, level, event):
+        """Put the shell's omarchy-background layer at one level on DP-6."""
+        with self.lock:
+            self.layers = {"DP-6": {"levels": {level: [{"namespace": "omarchy-background"}]}}}
+        self.set_monitors(self.monitors, event)
 
     def set_monitors(self, monitors, event):
         with self.lock:
@@ -238,9 +247,16 @@ def test_restarted_shell_suspended_again(owed):
         time.sleep(0.5)
         check(len(suspends(root)) == before, "another layer leaves the shell alone",
               (root / "shell.log").read_text())
+        # A suspended shell keeps a clear layer at the Bottom level under the
+        # same namespace; the startup cover uses it on the Overlay level.
+        hypr.set_layers("1", "openlayer>>omarchy-background")
+        hypr.set_layers("3", "openlayer>>omarchy-background")
+        time.sleep(0.5)
+        check(len(suspends(root)) == before, "the clear layer and the cover leave the shell alone",
+              (root / "shell.log").read_text())
         # A restarted shell maps its background again, unsuspended, over the
         # renderer's surfaces.
-        hypr.set_monitors(DESK, "openlayer>>omarchy-background")
+        hypr.set_layers("0", "openlayer>>omarchy-background")
         check(wait_for(lambda: len(suspends(root)) > before),
               "a shell background that comes back is suspended again",
               (root / "shell.log").read_text())

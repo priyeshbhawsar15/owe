@@ -106,9 +106,11 @@ member's slice. Outputs without a slice draw exactly as before.
 
 While a group is active the renderer draws stills too, so the shell's own
 background must stay suspended. A restarted shell maps its background layer
-again, unsuspended, above the renderer; the daemon watches Hyprland for
-`openlayer>>omarchy-background` and suspends it again whenever the renderer
-owns the screen.
+again, unsuspended, above the renderer; on `openlayer>>omarchy-background` the
+daemon asks Hyprland for its layers and, when one with that namespace sits
+at the Background level, suspends the shell again while the renderer owns
+the screen. The shell's clear click layer (Bottom) and startup cover
+(Overlay) share the namespace and are left alone.
 
 ## One-shot intros
 
