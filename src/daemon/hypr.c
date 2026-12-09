@@ -271,6 +271,8 @@ int owed_hypr_poll(struct owed_hypr *h) {
         char *event = h->event_buf + consumed;
         if (event_is(event, "configreloaded")) {
             need_animations = true;
+            /* A reload can move, rotate or rescale monitors. */
+            need_monitors = true;
         } else if (event_is(event, "fullscreen") || event_is(event, "openwindow") ||
                    event_is(event, "closewindow") || event_is(event, "movewindow") ||
                    event_is(event, "movewindowv2") || event_is(event, "changefloatingmode") ||
@@ -305,3 +307,7 @@ bool owed_hypr_locked(struct owed_hypr *h) { return h && h->locked; }
 bool owed_hypr_animations_off(struct owed_hypr *h) { return h && h->animations_off; }
 int owed_hypr_monitor_count(struct owed_hypr *h) { return h ? h->monitor_count : 0; }
 const char *owed_hypr_covered_names(struct owed_hypr *h) { return h ? h->covered : ""; }
+
+yyjson_doc *owed_hypr_monitors_doc(struct owed_hypr *h) {
+    return h ? h->monitors_doc : NULL;
+}

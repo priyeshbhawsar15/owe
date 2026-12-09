@@ -24,3 +24,7 @@ size_t owe_span_layout(struct yyjson_val *monitors, const owe_config_t *cfg,
  * canvas of aspect canvas_aspect (width / height), narrowed to the slice. */
 void owe_span_cover_uv(int tex_w, int tex_h, double canvas_aspect, double x, double y, double w,
                        double h, float *off_u, float *off_v, float *scale_u, float *scale_v);
+
+/* The renderer's span command for these slices; no slices clears spanning.
+ * Returns 0 on success. */
+int owe_span_json(const owe_span_slice_t *slices, size_t n, char *out, size_t len);

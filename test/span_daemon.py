@@ -146,9 +146,90 @@ def test_config_reports_groups(owed):
             hypr.event.close()
 
 
+
+def with_daemon(owed, config_text, background, body):
+    with tempfile.TemporaryDirectory(prefix="owe-span-") as directory:
+        root = Path(directory)
+        hypr = FakeHyprland(root / "hypr/test")
+        (root / "good.mp4").write_bytes(b"test")
+        (root / "still.png").write_bytes(b"test")
+        daemon = start(root, owed, config_text, background)
+        try:
+            body(root, hypr)
+        except SystemExit:
+            print((root / "daemon.log").read_text(), file=sys.stderr)
+            raise
+        finally:
+            daemon.terminate()
+            daemon.wait(5)
+            hypr.request.close()
+            hypr.event.close()
+
+
+GROUP = '[span]\ngroups = [["Side A", "Side B"]]\n'
+
+
+def spans_with_outputs(root):
+    return [c for c in commands(root, "span") if c.get("outputs")]
+
+
+def test_span_sent_to_renderer(owed):
+    def body(root, hypr):
+        sent = wait_for(lambda: spans_with_outputs(root))
+        check(sent, "renderer received a span command")
+        outputs = sent[-1]["outputs"]
+        check([o["name"] for o in outputs] == ["DP-5", "DP-4"], "both side monitors", json.dumps(outputs))
+        check(outputs[0]["w"] == 0.5 and outputs[1]["x"] == 0.5, "each side is half", json.dumps(outputs))
+    with_daemon(owed, GROUP, "good.mp4", body)
+
+
+def test_span_cleared_when_member_disabled(owed):
+    def body(root, hypr):
+        check(wait_for(lambda: spans_with_outputs(root)), "span sent first")
+        hypr.set_monitors([m for m in DESK if m["name"] != "DP-4"], "monitorremoved>>DP-4")
+        cleared = wait_for(lambda: commands(root, "span")[-1]["outputs"] == [])
+        check(cleared, "an empty span list follows the monitor's removal",
+              json.dumps(commands(root, "span")))
+    with_daemon(owed, GROUP, "good.mp4", body)
+
+
+def test_span_never_sent_for_unmatched_group(owed):
+    def body(root, hypr):
+        check(wait_for(lambda: commands(root, "load")), "video loaded")
+        time.sleep(1)
+        check(not spans_with_outputs(root), "no slices for names that match nothing",
+              json.dumps(commands(root, "span")))
+    with_daemon(owed, '[span]\ngroups = [["X", "Y"]]\n', "good.mp4", body)
+
+
+def test_still_stays_on_renderer_with_span(owed):
+    def body(root, hypr):
+        loaded = wait_for(lambda: [c for c in commands(root, "load") if c.get("kind") == "still"])
+        check(loaded, "the renderer loads the still itself")
+        status = wait_for(lambda: call(root / "control.sock", "status").get("engine") == "renderer"
+                          and call(root / "control.sock", "status"))
+        check(status, "engine is the renderer for a spanned still",
+              json.dumps(call(root / "control.sock", "status")))
+    with_daemon(owed, GROUP, "still.png", body)
+
+
+def test_still_goes_to_shell_without_span(owed):
+    def body(root, hypr):
+        time.sleep(1.5)
+        status = call(root / "control.sock", "status")
+        check(status.get("engine") == "shell", "a still without span stays with the shell",
+              json.dumps(status))
+    with_daemon(owed, '[span]\ngroups = [["X", "Y"]]\n', "still.png", body)
+
+
 def main():
     owed = Path(sys.argv[1]).resolve()
     test_config_reports_groups(owed)
+    test_span_sent_to_renderer(owed)
+    test_span_cleared_when_member_disabled(owed)
+    test_span_never_sent_for_unmatched_group(owed)
+    test_still_stays_on_renderer_with_span(owed)
+    test_still_goes_to_shell_without_span(owed)
     print("span daemon tests passed")
 
 

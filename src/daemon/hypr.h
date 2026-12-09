@@ -3,6 +3,7 @@
 #include <stdbool.h>
 
 struct owed_hypr;
+struct yyjson_doc;
 
 struct owed_hypr *owed_hypr_new(void);
 void owed_hypr_free(struct owed_hypr *h);
@@ -20,3 +21,5 @@ const char *owed_hypr_covered_names(struct owed_hypr *h);
 void owed_hypr_refresh(struct owed_hypr *h);
 void owed_hypr_refresh_clients(struct owed_hypr *h);
 void owed_hypr_refresh_monitors(struct owed_hypr *h);
+/* Hyprland's last `monitors` reply, or NULL. Owned by h. */
+struct yyjson_doc *owed_hypr_monitors_doc(struct owed_hypr *h);

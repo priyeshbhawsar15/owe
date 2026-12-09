@@ -282,6 +282,22 @@ static void test_span_cover_uv(void) {
     CHECK(near(su, 0.316406) && near(ou, 0.5), "right half starts at the middle");
 }
 
+static void test_span_json(void) {
+    char json[1024], out[512];
+    owe_span_slice_t s[8];
+    snprintf(json, sizeof(json), DESK_MONITORS, "false");
+    size_t n = layout(json, "[span]\ngroups = [[\"Lenovo A\", \"Lenovo B\"]]\n", s);
+    CHECK(owe_span_json(s, n, out, sizeof(out)) == 0 &&
+              strcmp(out, "{\"cmd\":\"span\",\"outputs\":["
+                          "{\"name\":\"DP-5\",\"group\":0,\"x\":0,\"y\":0,\"w\":0.5,\"h\":1},"
+                          "{\"name\":\"DP-4\",\"group\":0,\"x\":0.5,\"y\":0,\"w\":0.5,\"h\":1}]}") == 0,
+          "span command lists each slice");
+    CHECK(owe_span_json(s, 0, out, sizeof(out)) == 0 &&
+              strcmp(out, "{\"cmd\":\"span\",\"outputs\":[]}") == 0,
+          "no slices clears spanning");
+    CHECK(owe_span_json(s, n, out, 40) != 0, "a short buffer fails");
+}
+
 static void test_theme_loop_for(void) {
     char dir[] = "/tmp/owe-loop-test-XXXXXX", path[512], loop[512];
     FILE *f;
@@ -332,6 +348,7 @@ int main(void) {
     test_span_layout_no_match();
     test_span_layout_mixed_scale();
     test_span_cover_uv();
+    test_span_json();
     test_theme_loop_for();
     test_shell_reply_accepted();
     if (failures == 0) {

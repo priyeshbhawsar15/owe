@@ -19,6 +19,7 @@
 #include "yyjson.h"
 
 #include "hypr.h"
+#include "span.h"
 #include "daemon_ipc.h"
 #include "common_ipc.h"
 #include "json.h"
@@ -1289,6 +1290,44 @@ static void sync_output_skips(void) {
     free(line);
 }
 
+static char g_last_span[4096];
+/* The current renderer has the slices in g_last_span. */
+static bool g_span_synced;
+
+static size_t current_spans(owe_span_slice_t *out, size_t cap) {
+    yyjson_doc *doc = g_app.hypr ? owed_hypr_monitors_doc(g_app.hypr) : NULL;
+    return doc ? owe_span_layout(yyjson_doc_get_root(doc), &g_app.config, out, cap) : 0;
+}
+
+/* A configured group has at least two of its monitors on, so its monitors
+ * show one picture. The shell draws a still per monitor, so a still stays on
+ * the renderer while this holds. */
+static bool span_active(void) {
+    owe_span_slice_t slices[OWE_SPAN_MAX_GROUPS * OWE_SPAN_MAX_MEMBERS];
+    return current_spans(slices, OWE_SPAN_MAX_GROUPS * OWE_SPAN_MAX_MEMBERS) > 0;
+}
+
+/* Publish each spanned monitor's slice of its group. An empty list returns
+ * every monitor to its own crop. */
+static void sync_output_spans(void) {
+    owe_span_slice_t slices[OWE_SPAN_MAX_GROUPS * OWE_SPAN_MAX_MEMBERS];
+    char line[sizeof(g_last_span)];
+    size_t n;
+    bool loading = g_app.engine != OWE_ENGINE_RENDERER && g_app.handoff_pending;
+    if (!g_app.supervisor || (g_app.engine != OWE_ENGINE_RENDERER && !loading)) {
+        g_span_synced = false;
+        return;
+    }
+    n = current_spans(slices, OWE_SPAN_MAX_GROUPS * OWE_SPAN_MAX_MEMBERS);
+    if (owe_span_json(slices, n, line, sizeof(line)) != 0) return;
+    if (g_span_synced && strcmp(line, g_last_span) == 0) return;
+    if (owed_supervisor_send(g_app.supervisor, line, NULL, 0) == 0) {
+        copy_path(g_last_span, sizeof(g_last_span), line);
+        g_span_synced = true;
+        if (n) OWE_INFO("span: %zu monitors in groups", n);
+    }
+}
+
 static void finish_media(const char *path, const char *kind) {
     if (load_if_needed(path, kind) != 0) {
         return;
@@ -1360,8 +1399,9 @@ void owed_app_apply_policy(void) {
         return;
     }
     /* OWE owns video and GIF backgrounds only. A still background belongs to
-     * Omarchy's shell, so the renderer never starts for one. */
-    shell_engine = strcmp(app->source_kind, "still") == 0;
+     * Omarchy's shell, so the renderer never starts for one, unless a span
+     * group needs the still drawn across several monitors. */
+    shell_engine = strcmp(app->source_kind, "still") == 0 && !span_active();
     if (shell_engine) {
         cancel_handoff("the background is a still again");
         if (app->engine != OWE_ENGINE_SHELL) {
@@ -1515,6 +1555,8 @@ void owed_app_on_renderer_restarted(void) {
     g_app.transition_release_pending = false;
     g_last_skip[0] = '\0';
     g_skip_synced = false;
+    g_last_span[0] = '\0';
+    g_span_synced = false;
     owed_supervisor_fade(g_app.supervisor, g_app.config.fade_ms);
     owed_app_apply_policy();
 }
@@ -1912,6 +1954,7 @@ int main(int argc, char **argv) {
         release_held_transition();
         owed_app_poll_intro();
         sync_output_skips();
+        sync_output_spans();
         process_shell_handoff();
         process_theme_loop();
         if (g_app.engine == OWE_ENGINE_RENDERER && !g_app.intro_active &&

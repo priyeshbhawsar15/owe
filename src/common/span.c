@@ -2,7 +2,10 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#include "json.h"
 
 #include "yyjson.h"
 
@@ -111,4 +114,24 @@ void owe_span_cover_uv(int tex_w, int tex_h, double canvas_aspect, double x, dou
     *off_v = (float)((1.0 - sv) * 0.5 + y * sv);
     *scale_u = (float)(su * w);
     *scale_v = (float)(sv * h);
+}
+
+int owe_span_json(const owe_span_slice_t *slices, size_t n, char *out, size_t len) {
+    size_t used = 0;
+    int written = snprintf(out, len, "{\"cmd\":\"span\",\"outputs\":[");
+    if (written < 0 || (size_t)written >= len) return -1;
+    used = (size_t)written;
+    for (size_t i = 0; i < n; i++) {
+        char *name = owe_json_quote(slices[i].name);
+        if (!name) return -1;
+        written = snprintf(out + used, len - used,
+                           "%s{\"name\":%s,\"group\":%d,\"x\":%.6g,\"y\":%.6g,\"w\":%.6g,\"h\":%.6g}",
+                           i ? "," : "", name, slices[i].group, slices[i].x, slices[i].y,
+                           slices[i].w, slices[i].h);
+        free(name);
+        if (written < 0 || (size_t)written >= len - used) return -1;
+        used += (size_t)written;
+    }
+    written = snprintf(out + used, len - used, "]}");
+    return written < 0 || (size_t)written >= len - used ? -1 : 0;
 }
