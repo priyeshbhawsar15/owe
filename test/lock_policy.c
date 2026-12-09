@@ -46,6 +46,7 @@ bool owed_hypr_animations_off(struct owed_hypr *h) { (void)h; return false; }
 int owed_hypr_event_fd(struct owed_hypr *h) { return h ? h->event_fd : -1; }
 void owed_hypr_refresh_monitors(struct owed_hypr *h) { if (h) h->monitor_refreshes++; }
 struct yyjson_doc *owed_hypr_monitors_doc(struct owed_hypr *h) { (void)h; return NULL; }
+bool owed_hypr_take_shell_background_opened(struct owed_hypr *h) { (void)h; return false; }
 int owed_render_is_alive(struct owed_supervisor *s) { return s != NULL && !s->down; }
 int owed_supervisor_feed_start(struct owed_supervisor *s) {
     s->starts++;

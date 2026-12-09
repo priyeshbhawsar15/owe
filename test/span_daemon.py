@@ -222,6 +222,31 @@ def test_still_goes_to_shell_without_span(owed):
     with_daemon(owed, '[span]\ngroups = [["X", "Y"]]\n', "still.png", body)
 
 
+def suspends(root):
+    path = root / "shell.log"
+    lines = path.read_text().splitlines() if path.exists() else []
+    return [line for line in lines if line == "background setSuspended true"]
+
+
+def test_restarted_shell_suspended_again(owed):
+    def body(root, hypr):
+        check(wait_for(lambda: call(root / "control.sock", "status").get("engine") == "renderer"),
+              "a spanned still is on the renderer")
+        check(wait_for(lambda: suspends(root)), "the shell's background was suspended")
+        before = len(suspends(root))
+        hypr.set_monitors(DESK, "openlayer>>some-widget")
+        time.sleep(0.5)
+        check(len(suspends(root)) == before, "another layer leaves the shell alone",
+              (root / "shell.log").read_text())
+        # A restarted shell maps its background again, unsuspended, over the
+        # renderer's surfaces.
+        hypr.set_monitors(DESK, "openlayer>>omarchy-background")
+        check(wait_for(lambda: len(suspends(root)) > before),
+              "a shell background that comes back is suspended again",
+              (root / "shell.log").read_text())
+    with_daemon(owed, GROUP, "still.png", body)
+
+
 def main():
     owed = Path(sys.argv[1]).resolve()
     test_config_reports_groups(owed)
@@ -230,6 +255,7 @@ def main():
     test_span_never_sent_for_unmatched_group(owed)
     test_still_stays_on_renderer_with_span(owed)
     test_still_goes_to_shell_without_span(owed)
+    test_restarted_shell_suspended_again(owed)
     print("span daemon tests passed")
 
 
