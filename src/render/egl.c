@@ -433,43 +433,51 @@ void owe_egl_tex_free(struct owe_egl *egl, unsigned int tex) {
     }
 }
 
-void owe_egl_draw_texture(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
-                          float alpha, int tex_w, int tex_h) {
-    struct owe_gl_prog *b;
+/* The uv window that crops a tex_w x tex_h image to cover the output, or,
+ * for a spanned output, to cover its group and narrow to its slice. */
+static void cover_uv(struct owe_output *out, int tex_w, int tex_h, float *off_u, float *off_v,
+                     float *scale_u, float *scale_v) {
     int out_w;
     int out_h;
-    float src_aspect;
-    float dst_aspect;
-    float scale_u = 1.0f;
-    float scale_v = 1.0f;
-    float off_u = 0.0f;
-    float off_v = 0.0f;
-    if (!egl || !out || !tex) {
+    *off_u = *off_v = 0.0f;
+    *scale_u = *scale_v = 1.0f;
+    owe_output_buffer_size(out, &out_w, &out_h);
+    if (tex_w <= 0 || tex_h <= 0 || out_w <= 0 || out_h <= 0) return;
+    if (owe_output_spanned(out)) {
+        double canvas_aspect = ((double)out_w / out->span_w) / ((double)out_h / out->span_h);
+        owe_span_cover_uv(tex_w, tex_h, canvas_aspect, out->span_x, out->span_y, out->span_w,
+                          out->span_h, off_u, off_v, scale_u, scale_v);
+        return;
+    }
+    owe_span_cover_uv(tex_w, tex_h, (double)out_w / (double)out_h, 0.0, 0.0, 1.0, 1.0, off_u,
+                      off_v, scale_u, scale_v);
+}
+
+void owe_egl_draw_texture_uv(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
+                             float alpha, float off_u, float off_v, float scale_u, float scale_v,
+                             bool blend) {
+    struct owe_gl_prog *b;
+    if (!egl || !out || !tex || (blend && alpha <= 0.0f)) {
         return;
     }
     if (owe_egl_prepare_output(egl, out) != 0) {
         return;
     }
-    owe_output_buffer_size(out, &out_w, &out_h);
-    if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
-        src_aspect = (float)tex_w / (float)tex_h;
-        dst_aspect = (float)out_w / (float)out_h;
-        if (dst_aspect > src_aspect) {
-            scale_v = src_aspect / dst_aspect;
-        } else {
-            scale_u = dst_aspect / src_aspect;
-        }
-        off_u = (1.0f - scale_u) * 0.5f;
-        off_v = (1.0f - scale_v) * 0.5f;
-    }
     b = &egl->blit;
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (!blend) {
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
     glDisable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);
+    if (blend) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+        glDisable(GL_BLEND);
+    }
     glUseProgram(b->prog);
     glActiveTexture(GL_TEXTURE0);
     if (egl->gles || epoxy_gl_version() >= 33) {
@@ -484,59 +492,23 @@ void owe_egl_draw_texture(struct owe_egl *egl, struct owe_output *out, unsigned 
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glBindVertexArray(0);
     glUseProgram(0);
+    if (blend) glDisable(GL_BLEND);
+}
+
+void owe_egl_draw_texture(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
+                          float alpha, int tex_w, int tex_h) {
+    float off_u, off_v, scale_u, scale_v;
+    if (!egl || !out || !tex) return;
+    cover_uv(out, tex_w, tex_h, &off_u, &off_v, &scale_u, &scale_v);
+    owe_egl_draw_texture_uv(egl, out, tex, alpha, off_u, off_v, scale_u, scale_v, false);
 }
 
 /* Draw over what is already in the framebuffer with premultiplied alpha, so a
  * fading still can blend into the video below it. Never clears. */
 void owe_egl_draw_texture_overlay(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
                                   float alpha, int tex_w, int tex_h) {
-    struct owe_gl_prog *b;
-    int out_w;
-    int out_h;
-    float src_aspect;
-    float dst_aspect;
-    float scale_u = 1.0f;
-    float scale_v = 1.0f;
-    float off_u = 0.0f;
-    float off_v = 0.0f;
-    if (!egl || !out || !tex || alpha <= 0.0f) {
-        return;
-    }
-    if (owe_egl_prepare_output(egl, out) != 0) {
-        return;
-    }
-    owe_output_buffer_size(out, &out_w, &out_h);
-    if (tex_w > 0 && tex_h > 0 && out_w > 0 && out_h > 0) {
-        src_aspect = (float)tex_w / (float)tex_h;
-        dst_aspect = (float)out_w / (float)out_h;
-        if (dst_aspect > src_aspect) {
-            scale_v = src_aspect / dst_aspect;
-        } else {
-            scale_u = dst_aspect / src_aspect;
-        }
-        off_u = (1.0f - scale_u) * 0.5f;
-        off_v = (1.0f - scale_v) * 0.5f;
-    }
-    b = &egl->blit;
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_CULL_FACE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glUseProgram(b->prog);
-    glActiveTexture(GL_TEXTURE0);
-    if (egl->gles || epoxy_gl_version() >= 33) {
-        glBindSampler(0, 0);
-    }
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glUniform1i(b->tex_loc, 0);
-    glUniform1f(b->alpha_loc, alpha);
-    glUniform2f(b->uv_offset_loc, off_u, off_v);
-    glUniform2f(b->uv_scale_loc, scale_u, scale_v);
-    glBindVertexArray(b->vao);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    glBindVertexArray(0);
-    glUseProgram(0);
-    glDisable(GL_BLEND);
+    float off_u, off_v, scale_u, scale_v;
+    if (!egl || !out || !tex || alpha <= 0.0f) return;
+    cover_uv(out, tex_w, tex_h, &off_u, &off_v, &scale_u, &scale_v);
+    owe_egl_draw_texture_uv(egl, out, tex, alpha, off_u, off_v, scale_u, scale_v, true);
 }

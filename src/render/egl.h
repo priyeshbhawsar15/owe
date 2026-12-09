@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 struct owe_egl;
@@ -28,3 +29,9 @@ void owe_egl_draw_texture(struct owe_egl *egl, struct owe_output *out, unsigned 
                           float alpha, int tex_w, int tex_h);
 void owe_egl_draw_texture_overlay(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
                                   float alpha, int tex_w, int tex_h);
+/* Draw tex with an explicit uv window (offset and scale of the texture
+ * coordinates). blend draws over the framebuffer with premultiplied alpha;
+ * otherwise the output is cleared first. */
+void owe_egl_draw_texture_uv(struct owe_egl *egl, struct owe_output *out, unsigned int tex,
+                             float alpha, float off_u, float off_v, float scale_u, float scale_v,
+                             bool blend);

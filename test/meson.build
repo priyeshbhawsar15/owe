@@ -22,8 +22,9 @@ power_test = executable('owe-power-test',
 test('power', power_test)
 
 egl_context_test = executable('owe-egl-context-test',
-  files('egl_context.c', '../src/common/log.c'),
-  include_directories : [common_inc, include_directories('../src/render')],
+  files('egl_context.c', '../src/common/log.c', '../src/common/span.c',
+    '../src/common/json.c') + yyjson_sources,
+  include_directories : [common_inc, yyjson_inc, include_directories('../src/render')],
   dependencies : [egl_dep, epoxy_dep, wayland_egl],
   c_args : ['-ffunction-sections', '-fdata-sections'],
   link_args : ['-Wl,--gc-sections'])
@@ -110,6 +111,19 @@ transition_test = executable('owe-transition-test',
 # The null audio output keeps the clip with sound off the machine's audio
 # devices, which a CI container does not have.
 test('transition', transition_test, timeout : 90,
+  env : ['LIBGL_ALWAYS_SOFTWARE=1', 'OWE_HWDEC=no', 'OWE_MPV_OPTIONS=ao=null'])
+
+span_render_test = executable('owe-span-render-test',
+  files('span_render.c', '../src/render/still.c',
+    '../src/render/render_ipc.c', '../src/render/feed.c') + common_sources + yyjson_sources +
+    [layer_shell_client_h, layer_shell_c, xdg_shell_c, viewporter_client_h, viewporter_c,
+     fractional_scale_client_h, fractional_scale_c],
+  include_directories : [common_inc, yyjson_inc, include_directories('..', '../src/render')],
+  dependencies : [egl_dep, epoxy_dep, wayland_client, wayland_egl, mpv_dep,
+                  avformat_dep, avcodec_dep, avutil_dep, swscale_dep, threads_dep, m_dep],
+  c_args : ['-ffunction-sections', '-fdata-sections'],
+  link_args : ['-Wl,--gc-sections'])
+test('span-render', span_render_test, timeout : 60,
   env : ['LIBGL_ALWAYS_SOFTWARE=1', 'OWE_HWDEC=no', 'OWE_MPV_OPTIONS=ao=null'])
 
 # This test needs an explicitly started daemon and a video wallpaper.

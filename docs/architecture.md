@@ -86,6 +86,24 @@ Pause sets `pause` to `yes`. Decode stops, update callbacks stop,
 and the last frame stays presented. No frame callbacks get requested
 while paused, so the main loop sleeps in `poll`.
 
+### Span groups
+
+The daemon resolves `[span] groups` against Hyprland's `monitors` reply:
+each group's canvas is the bounding box of its enabled members' logical
+rectangles, and each member gets its rectangle as fractions of the canvas.
+It sends the result as a `span` command and resends it after a renderer
+restart, a config reload, or a monitor change. A group with fewer than two
+enabled members produces nothing.
+
+The renderer keeps one canvas texture per group, sized to the group's shape
+at the density of its sharpest member and capped at 4096 pixels on its
+longer side. For video, mpv renders the frame into the canvas once (with
+`panscan` cropping to the canvas aspect) and each member samples its slice.
+The canvas is marked stale when mpv reports a new frame or a swap is
+reported. Stills, transition overlays and intro stills use the same blit
+with a uv window that crops the image to the canvas and narrows to the
+member's slice. Outputs without a slice draw exactly as before.
+
 ## One-shot intros
 
 A still background can play one short intro video at login. The shell

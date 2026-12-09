@@ -25,6 +25,8 @@ int owe_mpv_video_size(struct owe_mpv *m, int *w, int *h);
 int owe_mpv_fd(struct owe_mpv *m);
 bool owe_mpv_process_updates(struct owe_mpv *m);
 void owe_mpv_render_output(struct owe_mpv *m, struct owe_output *out);
+/* owe_mpv_render_output for an output that may be in a span group. */
+void owe_mpv_render_span(struct owe_mpv *m, struct owe_output *out);
 int owe_mpv_render_fbo(struct owe_mpv *m, int fbo, int w, int h);
 int owe_mpv_prepare_frame(struct owe_mpv *m, int w, int h);
 int owe_mpv_snapshot(struct owe_mpv *m, const char *path, int w, int h);

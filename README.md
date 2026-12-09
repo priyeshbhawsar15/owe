@@ -166,6 +166,7 @@ Commands:
 - `{"cmd":"feed"}` — start muted video output to the lock feed.
 - `{"cmd":"feed-stop"}` — stop the lock feed and release its buffers.
 - `{"cmd":"skip","outputs":["DP-1"]}` — stop desktop swaps on the named outputs.
+- `{"cmd":"span","outputs":[{"name":"DP-2","group":0,"x":0,"y":0,"w":0.5,"h":1}]}` — draw each named output as its part of its span group's picture. `x`, `y`, `w` and `h` are fractions of the group's canvas. Outputs left out draw on their own; an empty list ends spanning. The daemon sends this from `[span] groups`.
 
 The daemon uses asynchronous still loads for posters and shell fallback.
 Its `media_ready` field confirms readiness for `loaded_path`.
@@ -241,6 +242,36 @@ they exceed the budget; older unused entries are evicted first.
 A video wallpaper plays its audio track through the default audio output.
 One renderer serves every monitor, so the track plays once. Generated GIF
 media is silent. Source files remain intact.
+
+## Span groups
+
+A span group shows one wallpaper across several monitors, as if they were
+one screen. List each group's monitors in `config.toml`:
+
+```toml
+[span]
+groups = [["DP-2", "DP-3"]]
+```
+
+A monitor is named by its connector (`DP-2`) or by its description as
+`hyprctl monitors` prints it (`"Dell Inc. U2720Q ABC123"`), which keeps
+the group when the connector changes. List each monitor in one group
+only.
+
+The group's picture covers the bounding box of its monitors in Hyprland's
+layout, in logical pixels, so rotation, scale and gaps between monitors are
+taken into account. Each monitor shows the part of the picture that sits
+where it does. The picture is cropped to cover that box, the way a single
+monitor crops it.
+
+A group needs at least two of its monitors on. With fewer, its monitors
+draw their own picture. Monitors outside every group are unchanged.
+
+Videos are decoded once and drawn once per frame for the whole group.
+Stills are drawn by the renderer while a group is active, because the
+shell draws a still once per monitor; with no active group, stills stay
+with the shell as before. The lock feed is sized to cover each group's
+picture; a lock screen that wants to span reads its part of the feed.
 
 ## Performance design
 

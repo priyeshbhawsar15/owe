@@ -49,7 +49,29 @@ struct owe_mpv {
     int wakeup_pipe[2];
     /* See no_fence_sync. */
     bool drop_fences;
+    /* Each span group's whole picture, drawn once and sampled by every
+     * screen in the group. fresh is cleared when mpv has a new frame. */
+    struct span_canvas {
+        GLuint tex;
+        GLuint fbo;
+        int w;
+        int h;
+        bool fresh;
+    } canvas[OWE_SPAN_MAX_GROUPS];
 };
+
+static void canvases_stale(struct owe_mpv *m) {
+    for (int i = 0; i < OWE_SPAN_MAX_GROUPS; i++) m->canvas[i].fresh = false;
+}
+
+static void canvases_free(struct owe_mpv *m) {
+    for (int i = 0; i < OWE_SPAN_MAX_GROUPS; i++) {
+        struct span_canvas *c = &m->canvas[i];
+        if (c->fbo) glDeleteFramebuffers(1, &c->fbo);
+        if (c->tex) glDeleteTextures(1, &c->tex);
+        *c = (struct span_canvas){0};
+    }
+}
 
 static void on_mpv_wakeup(void *data) {
     struct owe_mpv *m = data;
@@ -398,6 +420,7 @@ void owe_mpv_free(struct owe_mpv *m) {
     }
     if (m->ctx) {
         owe_egl_make_current(owe_app_get()->egl);
+        canvases_free(m);
         mpv_render_context_set_update_callback(m->ctx, NULL, NULL);
         mpv_render_context_free(m->ctx);
     }
@@ -694,6 +717,7 @@ bool owe_mpv_process_updates(struct owe_mpv *m) {
     owe_egl_make_current(owe_app_get()->egl);
     flags = mpv_render_context_update(m->ctx);
     if ((flags & MPV_RENDER_UPDATE_FRAME) && m->file_loaded) m->has_frame = true;
+    if (flags & MPV_RENDER_UPDATE_FRAME) canvases_stale(m);
     /* A frame drawn before mpv reported the video's size does not count as
      * ready. A paused video sends no further frame, so its size arriving
      * draws it again. */
@@ -801,7 +825,60 @@ int owe_mpv_render_fbo(struct owe_mpv *m, int fbo, int w, int h) {
 void owe_mpv_report_swap(struct owe_mpv *m) {
     if (m && m->ctx) {
         mpv_render_context_report_swap(m->ctx);
+        canvases_stale(m);
     }
+}
+
+/* Draw a spanned output's slice of its group's picture. mpv renders the
+ * picture once into the group's canvas, cropped to cover the whole group,
+ * and each screen in the group samples its own part of it. */
+void owe_mpv_render_span(struct owe_mpv *m, struct owe_output *out) {
+    owe_app_t *app = owe_app_get();
+    struct span_canvas *c;
+    int w;
+    int h;
+    if (!m || !m->ctx || !out || !app || !app->egl) return;
+    if (!owe_output_spanned(out) || out->span_group >= OWE_SPAN_MAX_GROUPS) {
+        owe_mpv_render_output(m, out);
+        return;
+    }
+    c = &m->canvas[out->span_group];
+    owe_wayland_span_canvas_size(m->wl, out->span_group, &w, &h);
+    if (w <= 0 || h <= 0 || owe_egl_make_current(app->egl) != 0) return;
+    if (!c->tex || c->w != w || c->h != h) {
+        GLenum status;
+        if (!c->tex) glGenTextures(1, &c->tex);
+        if (!c->fbo) glGenFramebuffers(1, &c->fbo);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, c->tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, c->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c->tex, 0);
+        status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            OWE_ERROR("span canvas %dx%d is incomplete: 0x%x", w, h, status);
+            glDeleteFramebuffers(1, &c->fbo);
+            glDeleteTextures(1, &c->tex);
+            *c = (struct span_canvas){0};
+            return;
+        }
+        c->w = w;
+        c->h = h;
+        c->fresh = false;
+    }
+    /* owe_mpv_render_fbo writes the top row first, which the blit shader
+     * samples at v=0, the top of the screen. */
+    if (!c->fresh) {
+        if (owe_mpv_render_fbo(m, (int)c->fbo, w, h) != 0) return;
+        c->fresh = true;
+    }
+    owe_egl_draw_texture_uv(app->egl, out, c->tex, 1.0f, (float)out->span_x, (float)out->span_y,
+                            (float)out->span_w, (float)out->span_h, false);
 }
 
 /* Render offscreen for preparation or an outgoing video snapshot. */

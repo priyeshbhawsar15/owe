@@ -12,6 +12,7 @@
 #include "log.h"
 #include "mpv.h"
 #include "render.h"
+#include "span.h"
 #include "still.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -35,7 +36,12 @@ struct owe_wayland {
     int output_count;
     bool registry_ready;
     struct pending_output *pending_outputs;
+    /* The daemon's last span list, kept for outputs that appear later. */
+    owe_span_slice_t spans[OWE_SPAN_MAX_GROUPS * OWE_SPAN_MAX_MEMBERS];
+    size_t span_count;
 };
+
+static bool apply_span(struct owe_wayland *wl, owe_output_t *out);
 
 static void output_free(struct owe_wayland *wl, owe_output_t *out);
 static void output_attach_egl(struct owe_wayland *wl, owe_output_t *out);
@@ -137,6 +143,7 @@ static void output_name(void *data, struct wl_output *wl_output, const char *nam
         snprintf(out->name, sizeof(out->name), "%s", name);
         owe_drm_connector_close(&out->drm_conn);
         out->drm_checked_ms = 0;
+        if (apply_span(out->owner, out)) out->frame_pending = 1;
     }
 }
 
@@ -229,6 +236,7 @@ static owe_output_t *output_new(struct owe_wayland *wl, struct wl_output *wl_out
     out->height = 0;
     out->scale = 1;
     out->frame_ready = 1;
+    out->span_group = -1;
     snprintf(out->name, sizeof(out->name), "output-%p", (void *)wl_output);
     wl_output_add_listener(wl_output, &output_listener, out);
 
@@ -772,13 +780,13 @@ void owe_wayland_render_pending(struct owe_wayland *wl) {
                     continue;
                 }
             } else if (want_video) {
-                owe_mpv_render_output(app->mpv, out);
+                owe_mpv_render_span(app->mpv, out);
                 video_drawn = true;
             } else if (app->still && owe_still_has_image(app->still)) {
                 fading = !owe_still_render_output(app->still, out);
                 opaque = !fading && owe_still_opaque(app->still) && !owe_still_fades_out(app->still);
             } else if (app->mpv && owe_mpv_has_video(app->mpv)) {
-                owe_mpv_render_output(app->mpv, out);
+                owe_mpv_render_span(app->mpv, out);
                 video_drawn = true;
             } else if (app->transition && owe_still_has_image(app->transition)) {
                 /* The prepared outgoing still is the renderer's first buffer
@@ -897,10 +905,106 @@ void owe_wayland_outputs_max_size(struct owe_wayland *wl, int *w, int *h) {
             mh = oh;
         }
     }
+    /* A spanned picture is decoded for its whole group, not one screen. */
+    for (int group = 0; group < OWE_SPAN_MAX_GROUPS; group++) {
+        int cw;
+        int ch;
+        owe_wayland_span_canvas_size(wl, group, &cw, &ch);
+        if (cw > mw) mw = cw;
+        if (ch > mh) mh = ch;
+    }
     if (w) {
         *w = mw;
     }
     if (h) {
         *h = mh;
     }
+}
+
+/* Set an output's slice from the span list. Returns true when it changed. */
+static bool apply_span(struct owe_wayland *wl, owe_output_t *out) {
+    const owe_span_slice_t *found = NULL;
+    if (!wl || !out) return false;
+    for (size_t i = 0; i < wl->span_count; i++) {
+        if (strcmp(wl->spans[i].name, out->name) == 0) {
+            found = &wl->spans[i];
+            break;
+        }
+    }
+    if (!found) {
+        if (out->span_w <= 0.0 && out->span_h <= 0.0) return false;
+        out->span_group = -1;
+        out->span_x = out->span_y = out->span_w = out->span_h = 0.0;
+        return true;
+    }
+    if (out->span_group == found->group && out->span_x == found->x && out->span_y == found->y &&
+        out->span_w == found->w && out->span_h == found->h) {
+        return false;
+    }
+    out->span_group = found->group;
+    out->span_x = found->x;
+    out->span_y = found->y;
+    out->span_w = found->w;
+    out->span_h = found->h;
+    return true;
+}
+
+void owe_wayland_set_spans(struct owe_wayland *wl, const owe_span_slice_t *slices, size_t n) {
+    bool changed = false;
+    if (!wl) return;
+    if (n > sizeof(wl->spans) / sizeof(wl->spans[0])) n = sizeof(wl->spans) / sizeof(wl->spans[0]);
+    wl->span_count = 0;
+    for (size_t i = 0; i < n; i++) {
+        /* A slice outside the canvas, or with no area, would sample nothing. */
+        const owe_span_slice_t *s = &slices[i];
+        if (s->group < 0 || s->group >= OWE_SPAN_MAX_GROUPS || s->w <= 0.0 || s->h <= 0.0 ||
+            s->x < 0.0 || s->y < 0.0 || s->x + s->w > 1.0 + 1e-6 || s->y + s->h > 1.0 + 1e-6) {
+            continue;
+        }
+        wl->spans[wl->span_count++] = *s;
+    }
+    for (owe_output_t *out = wl->outputs; out; out = out->next) {
+        if (apply_span(wl, out)) {
+            out->frame_pending = 1;
+            changed = true;
+        }
+    }
+    if (changed) owe_app_request_render();
+}
+
+void owe_wayland_span_canvas_size(struct owe_wayland *wl, int group, int *w, int *h) {
+    /* Bounds a canvas texture on its longer side, keeping the group's shape. */
+    const double max_side = 4096.0;
+    double group_w = 0.0;
+    double group_h = 0.0;
+    double density = 0.0;
+    int cw = 0;
+    int ch = 0;
+    for (owe_output_t *out = wl ? wl->outputs : NULL; out; out = out->next) {
+        int bw;
+        int bh;
+        if (!owe_output_spanned(out) || out->span_group != group || out->width <= 0 ||
+            out->height <= 0) {
+            continue;
+        }
+        owe_output_buffer_size(out, &bw, &bh);
+        /* Every member agrees on the group's logical size; take the first. */
+        if (group_w <= 0.0) {
+            group_w = out->width / out->span_w;
+            group_h = out->height / out->span_h;
+        }
+        if ((double)bw / out->width > density) density = (double)bw / out->width;
+        if ((double)bh / out->height > density) density = (double)bh / out->height;
+    }
+    if (group_w > 0.0 && density > 0.0) {
+        double fit = 1.0;
+        double pw = group_w * density;
+        double ph = group_h * density;
+        if (pw > max_side) fit = max_side / pw;
+        if (ph * fit > max_side) fit = max_side / ph;
+        cw = (int)(pw * fit + 0.5);
+        ch = (int)(ph * fit + 0.5);
+    }
+    if (w) *w = cw;
+    if (h) *h = ch;
 }

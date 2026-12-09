@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "display_state.h"
+#include "span.h"
 
 struct owe_wayland;
 struct owe_egl;
@@ -48,6 +49,14 @@ typedef struct owe_output {
     int egl_w;
     int egl_h;
     int swap_interval_set;
+    /* This output's part of a span group's picture, as fractions of the
+     * group's canvas. span_w and span_h are 0 when the output is not in a
+     * span group. */
+    int span_group;
+    double span_x;
+    double span_y;
+    double span_w;
+    double span_h;
     struct owe_output *next;
 } owe_output_t;
 
@@ -78,3 +87,11 @@ void owe_wayland_mark_intro(struct owe_wayland *wl);
 
 void owe_output_buffer_size(const owe_output_t *out, int *w, int *h);
 void owe_wayland_outputs_max_size(struct owe_wayland *wl, int *w, int *h);
+/* The pixel size of a span group's canvas: the group's shape at the density
+ * of its sharpest screen. 0x0 when no output is in the group. */
+void owe_wayland_set_spans(struct owe_wayland *wl, const owe_span_slice_t *slices, size_t n);
+/* The output shows part of a span group's picture. */
+static inline bool owe_output_spanned(const owe_output_t *out) {
+    return out && out->span_group >= 0 && out->span_w > 0.0 && out->span_h > 0.0;
+}
+void owe_wayland_span_canvas_size(struct owe_wayland *wl, int group, int *w, int *h);

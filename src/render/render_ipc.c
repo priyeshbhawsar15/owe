@@ -443,6 +443,41 @@ static void handle_command(void *context, struct owe_ipc_client *c, const char *
             owe_wayland_set_skipped(app->wl, names);
         }
         send_ok(c, NULL);
+    } else if (strcmp(cmd, "span") == 0) {
+        /* Each output's part of its span group's picture. Outputs left out
+         * draw their own picture; an empty list ends spanning. */
+        yyjson_val *outputs = yyjson_obj_get(root, "outputs");
+        owe_span_slice_t slices[OWE_SPAN_MAX_GROUPS * OWE_SPAN_MAX_MEMBERS];
+        size_t n = 0;
+        if (!yyjson_is_arr(outputs)) {
+            send_err(c, "span needs an outputs array");
+            yyjson_doc_free(doc);
+            return;
+        }
+        size_t idx, imax;
+        yyjson_val *item;
+        yyjson_arr_foreach(outputs, idx, imax, item) {
+            yyjson_val *name = yyjson_obj_get(item, "name");
+            yyjson_val *group = yyjson_obj_get(item, "group");
+            yyjson_val *x = yyjson_obj_get(item, "x");
+            yyjson_val *y = yyjson_obj_get(item, "y");
+            yyjson_val *w = yyjson_obj_get(item, "w");
+            yyjson_val *h = yyjson_obj_get(item, "h");
+            if (n >= sizeof(slices) / sizeof(slices[0])) break;
+            if (!yyjson_is_str(name) || !yyjson_is_int(group) || !yyjson_is_num(x) ||
+                !yyjson_is_num(y) || !yyjson_is_num(w) || !yyjson_is_num(h)) {
+                continue;
+            }
+            snprintf(slices[n].name, sizeof(slices[n].name), "%s", yyjson_get_str(name));
+            slices[n].group = (int)yyjson_get_sint(group);
+            slices[n].x = yyjson_get_num(x);
+            slices[n].y = yyjson_get_num(y);
+            slices[n].w = yyjson_get_num(w);
+            slices[n].h = yyjson_get_num(h);
+            n++;
+        }
+        if (app && app->wl) owe_wayland_set_spans(app->wl, slices, n);
+        send_ok(c, NULL);
     } else if (strcmp(cmd, "fade") == 0) {
         yyjson_val *vms = yyjson_obj_get(root, "ms");
         if (app && vms && yyjson_is_int(vms) && yyjson_get_sint(vms) >= 0 &&
