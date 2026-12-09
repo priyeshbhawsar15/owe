@@ -1,6 +1,7 @@
 #include "config.h"
 #include "strutil.h"
 #include "log.h"
+#include "json.h"
 
 #include <stdio.h>
 #include <ctype.h>
@@ -94,6 +95,87 @@ static bool parse_blocklist(owe_config_t *cfg, char *v) {
     }
 }
 
+
+/* Unquoted '[' minus ']' in text, so a multiline array ends where its
+ * brackets balance rather than at the first nested ']'. */
+static int bracket_depth(const char *text) {
+    char quote = 0;
+    int depth = 0;
+    for (const char *p = text; *p; p++) {
+        if (quote) {
+            if (*p == '\\' && quote == '"' && p[1]) p++;
+            else if (*p == quote) quote = 0;
+        } else if (*p == '"' || *p == '\'') {
+            quote = *p;
+        } else if (*p == '[') {
+            depth++;
+        } else if (*p == ']') {
+            depth--;
+        }
+    }
+    return depth;
+}
+
+/* One quoted string, as in blocklist. Advances *v past the closing quote. */
+static bool parse_quoted(char **v, char *out, size_t size) {
+    char *p = *v;
+    char quote = *p;
+    size_t used = 0;
+    if (quote != '"' && quote != '\'') return false;
+    p++;
+    while (*p && *p != quote) {
+        char c = *p++;
+        if (quote == '"' && c == '\\') {
+            c = *p++;
+            if (c != '\\' && c != '"') return false;
+        }
+        if (used + 1 >= size) return false;
+        out[used++] = c;
+    }
+    if (*p != quote) return false;
+    out[used] = '\0';
+    *v = p + 1;
+    return used > 0;
+}
+
+/* groups = [["DP-2", "DP-3"], ["Monitor description", "HDMI-A-1"]] */
+static bool parse_span_groups(owe_config_t *cfg, char *v) {
+    owe_trim(v);
+    if (*v++ != '[') return false;
+    cfg->span_group_count = 0;
+    for (;;) {
+        while (isspace((unsigned char)*v)) v++;
+        if (*v == ']') {
+            v++;
+            while (isspace((unsigned char)*v)) v++;
+            return *v == '\0';
+        }
+        if (*v++ != '[' || cfg->span_group_count >= OWE_SPAN_MAX_GROUPS) return false;
+        int group = cfg->span_group_count;
+        int members = 0;
+        for (;;) {
+            while (isspace((unsigned char)*v)) v++;
+            if (*v == ']') {
+                v++;
+                break;
+            }
+            if (members >= OWE_SPAN_MAX_MEMBERS ||
+                !parse_quoted(&v, cfg->span_groups[group][members], OWE_SPAN_NAME_MAX)) {
+                return false;
+            }
+            members++;
+            while (isspace((unsigned char)*v)) v++;
+            if (*v == ',') v++;
+            else if (*v != ']') return false;
+        }
+        cfg->span_group_size[group] = members;
+        if (members > 0) cfg->span_group_count++;
+        while (isspace((unsigned char)*v)) v++;
+        if (*v == ',') v++;
+        else if (*v != ']') return false;
+    }
+}
+
 static bool parse_int(const char *value, int *out) {
     char *end;
     errno = 0;
@@ -141,6 +223,10 @@ static bool apply_value(owe_config_t *cfg, const char *section, const char *key,
         if (strcmp(key, "cache_max_mb") == 0) {
             return parse_int(value, &cfg->cache_max_mb);
         }
+    } else if (strcmp(section, "span") == 0) {
+        if (strcmp(key, "groups") == 0) {
+            return parse_span_groups(cfg, value);
+        }
     } else if (strcmp(section, "render") == 0) {
         if (strcmp(key, "fade_ms") == 0) {
             return parse_int(value, &cfg->fade_ms);
@@ -180,7 +266,7 @@ int owe_config_load(owe_config_t *cfg, const char *path) {
             size_t used = strlen(pending_value);
             if (snprintf(pending_value + used, sizeof(pending_value) - used, " %s", line) >=
                 (int)(sizeof(pending_value) - used)) goto invalid;
-            if (unquoted(line, ']')) {
+            if (bracket_depth(pending_value) <= 0) {
                 char key[sizeof(pending_key)];
                 char value[sizeof(pending_value)];
                 snprintf(key, sizeof(key), "%s", pending_key);
@@ -216,7 +302,7 @@ int owe_config_load(owe_config_t *cfg, const char *path) {
             owe_trim(key);
             owe_trim(value);
             strip_quotes(value);
-            if (value[0] == '[' && !unquoted(value, ']')) {
+            if (value[0] == '[' && bracket_depth(value) > 0) {
                 snprintf(pending_key, sizeof(pending_key), "%s", key);
                 snprintf(pending_value, sizeof(pending_value), "%s", value);
                 continue;
@@ -259,4 +345,30 @@ invalid:
     fclose(f);
     errno = EINVAL;
     return -1;
+}
+
+int owe_config_span_json(const owe_config_t *cfg, char *out, size_t len) {
+    size_t used = 0;
+    int written;
+    if (!cfg || !out || len < 3) return -1;
+    out[used++] = '[';
+    for (int g = 0; g < cfg->span_group_count; g++) {
+        written = snprintf(out + used, len - used, "%s[", g ? "," : "");
+        if (written < 0 || (size_t)written >= len - used) return -1;
+        used += (size_t)written;
+        for (int m = 0; m < cfg->span_group_size[g]; m++) {
+            char *quoted = owe_json_quote(cfg->span_groups[g][m]);
+            if (!quoted) return -1;
+            written = snprintf(out + used, len - used, "%s%s", m ? "," : "", quoted);
+            free(quoted);
+            if (written < 0 || (size_t)written >= len - used) return -1;
+            used += (size_t)written;
+        }
+        if (used + 1 >= len) return -1;
+        out[used++] = ']';
+    }
+    if (used + 1 >= len) return -1;
+    out[used++] = ']';
+    out[used] = '\0';
+    return 0;
 }

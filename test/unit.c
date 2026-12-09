@@ -127,6 +127,74 @@ static void test_config_load(void) {
     unlink(path);
 }
 
+
+static int load_text(owe_config_t *cfg, const char *text) {
+    char path[] = "/tmp/owe-config-span-XXXXXX";
+    int fd = mkstemp(path);
+    FILE *f;
+    int rc;
+    if (fd < 0) return -2;
+    f = fdopen(fd, "w");
+    fputs(text, f);
+    fclose(f);
+    rc = owe_config_load(cfg, path);
+    unlink(path);
+    return rc;
+}
+
+static void test_config_span_default(void) {
+    owe_config_t cfg;
+    owe_config_defaults(&cfg);
+    CHECK(cfg.span_group_count == 0, "no span groups by default");
+}
+
+static void test_config_span_single_line(void) {
+    owe_config_t cfg;
+    owe_config_defaults(&cfg);
+    CHECK(load_text(&cfg, "[span]\ngroups = [[\"DP-2\", \"DP-3\"]]\n") == 0, "span loads");
+    CHECK(cfg.span_group_count == 1, "one span group");
+    CHECK(cfg.span_group_size[0] == 2, "two members");
+    CHECK(strcmp(cfg.span_groups[0][0], "DP-2") == 0, "first member");
+    CHECK(strcmp(cfg.span_groups[0][1], "DP-3") == 0, "second member");
+}
+
+static void test_config_span_multiline(void) {
+    owe_config_t cfg;
+    owe_config_defaults(&cfg);
+    CHECK(load_text(&cfg, "[span]\ngroups = [\n  [\"DP-2\", \"DP-3\"],\n"
+                          "  [\"Some Desc 0x1\", 'HDMI-A-1'],\n]\n"
+                          "[render]\nfade_ms = 120\n") == 0,
+          "multiline span loads");
+    CHECK(cfg.span_group_count == 2, "two span groups");
+    CHECK(strcmp(cfg.span_groups[1][0], "Some Desc 0x1") == 0, "description member");
+    CHECK(strcmp(cfg.span_groups[1][1], "HDMI-A-1") == 0, "single-quoted member");
+    CHECK(cfg.fade_ms == 120, "keys after a multiline span still load");
+}
+
+static void test_config_span_json(void) {
+    owe_config_t cfg;
+    char json[512];
+    owe_config_defaults(&cfg);
+    CHECK(owe_config_span_json(&cfg, json, sizeof(json)) == 0 && strcmp(json, "[]") == 0,
+          "no groups is an empty array");
+    CHECK(load_text(&cfg, "[span]\ngroups = [[\"DP-2\", \"Desk \\\"A\\\"\"]]\n") == 0, "span loads");
+    CHECK(owe_config_span_json(&cfg, json, sizeof(json)) == 0 &&
+              strcmp(json, "[[\"DP-2\",\"Desk \\\"A\\\"\"]]") == 0,
+          "groups are reported as quoted JSON");
+    CHECK(owe_config_span_json(&cfg, json, 8) != 0, "a short buffer fails");
+}
+
+static void test_config_span_invalid(void) {
+    owe_config_t cfg;
+    owe_config_defaults(&cfg);
+    CHECK(load_text(&cfg, "[span]\ngroups = [[\"DP-2\"\n") != 0, "unterminated span fails");
+    CHECK(cfg.span_group_count == 0, "failed load leaves span unchanged");
+    CHECK(load_text(&cfg, "[span]\ngroups = [[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\"]]\n") != 0,
+          "nine members fail");
+    CHECK(load_text(&cfg, "[span]\ngroups = [\"DP-2\", \"DP-3\"]\n") != 0, "flat list fails");
+    CHECK(cfg.span_group_count == 0, "span still unchanged");
+}
+
 static void test_theme_loop_for(void) {
     char dir[] = "/tmp/owe-loop-test-XXXXXX", path[512], loop[512];
     FILE *f;
@@ -166,6 +234,11 @@ int main(void) {
     test_config_defaults();
     test_config_load();
     test_config_multiline();
+    test_config_span_default();
+    test_config_span_single_line();
+    test_config_span_multiline();
+    test_config_span_invalid();
+    test_config_span_json();
     test_theme_loop_for();
     test_shell_reply_accepted();
     if (failures == 0) {

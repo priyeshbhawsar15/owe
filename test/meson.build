@@ -70,6 +70,9 @@ test('daemon', find_program('python3'),
   args : [files('daemon.py'), owed.full_path(), owe_cli.full_path()],
   depends : [owed, owe_cli], timeout : 45)
 
+test('span-daemon', find_program('python3'),
+  args : [files('span_daemon.py'), owed.full_path()],
+  depends : owed, timeout : 60)
 test('busy-shell-handoff', find_program('python3'),
   args : [files('busy_shell_handoff.py'), owed.full_path()],
   depends : owed, timeout : 90)

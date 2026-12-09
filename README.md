@@ -350,11 +350,12 @@ Unknown keys produce a warning.
 | `transcode` | `max_height` | `1440` | 200 to 16384 |
 | `transcode` | `cache_max_mb` | `512` | 0 to 65536 MiB |
 | `render` | `fade_ms` | `250` | 0 to 2000 milliseconds |
+| `span` | `groups` | `[]` | At most 4 groups of at most 8 monitors; see [Span groups](#span-groups) |
 
 Numeric values outside these limits use the nearest limit.
 `battery_poster = true` takes precedence over `battery_mode`.
 Set `battery_poster = false` to control battery behavior through `battery_mode` alone.
-The blocklist accepts single-line and multiline arrays.
+The blocklist and span groups accept single-line and multiline arrays.
 Quoted names can contain `#` and commas.
 Oversized arrays and names cause a load error.
 Each configuration line has a limit of 510 bytes before its newline.

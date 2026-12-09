@@ -30,3 +30,10 @@ cache_max_mb = 512
 # Fade in milliseconds for renderer stills, such as a battery poster.
 # 0 disables the fade.
 fade_ms = 250
+
+[span]
+# Monitors drawn as one picture: a video or still is cropped once to cover the
+# whole group, and each monitor shows its part. Name a monitor by its Hyprland
+# connector or its full description (`hyprctl monitors`). Monitors outside a
+# group, and a group with fewer than two monitors on, keep their own crop.
+# groups = [["DP-2", "DP-3"]]

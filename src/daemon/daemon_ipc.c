@@ -102,7 +102,11 @@ static void handle_config(struct owe_ipc_client *c) {
     owed_app_t *app = owed_app_get();
     char *blocklist = NULL;
     char *line = NULL;
+    char span[OWE_SPAN_MAX_GROUPS * OWE_SPAN_MAX_MEMBERS * (OWE_SPAN_NAME_MAX * 2 + 4) + 16];
     int i;
+    if (owe_config_span_json(&app->config, span, sizeof(span)) != 0) {
+        snprintf(span, sizeof(span), "[]");
+    }
     if (asprintf(&blocklist, "[") < 0) {
         return;
     }
@@ -131,14 +135,15 @@ static void handle_config(struct owe_ipc_client *c) {
                  "\"battery_poster\":%s,\"battery_mode\":\"%s\","
                  "\"gif_fps\":%d,\"gif_crf\":%d,"
                  "\"max_width\":%d,\"max_height\":%d,\"cache_max_mb\":%d,"
-                 "\"fade_ms\":%d,\"blocklist_count\":%d,\"blocklist\":%s}",
+                 "\"fade_ms\":%d,\"blocklist_count\":%d,\"blocklist\":%s,"
+                 "\"span_groups\":%s}",
                  app->config.pause_fullscreen ? "true" : "false",
                  app->config.pause_occupied_workspace ? "true" : "false",
                  app->config.battery_poster ? "true" : "false", app->config.battery_mode,
                  app->config.gif_fps,
                  app->config.gif_crf, app->config.transcode_max_width,
                  app->config.transcode_max_height, app->config.cache_max_mb,
-                 app->config.fade_ms, app->config.blocklist_count, blocklist) >= 0) {
+                 app->config.fade_ms, app->config.blocklist_count, blocklist, span) >= 0) {
         owe_ipc_client_send(c, line);
     }
     free(line);
