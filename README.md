@@ -159,6 +159,7 @@ Commands:
 - `{"cmd":"snapshot","path":"/abs/new.ppm"}` — save the current video frame for an outgoing wallpaper cover. Creates a new private PPM file and never overwrites an existing path. Prepared media and still transitions cannot be captured.
 - `{"cmd":"status"}` reports the path, kind, pause state, outputs, `time_pos`, `hwdec`, and playback `error`.
 - `{"cmd":"fade","ms":250}` — set the still fade length.
+- `{"cmd":"audio","on":false}` — never select an audio track for wallpaper videos.
 - `{"cmd":"transition-start"}` — start the fade of a held transition still.
 - `{"cmd":"intro-show"}` — reveal a loaded intro once its outgoing still is ready.
 - `{"cmd":"intro-start"}` — resume a prepared intro and play it once.
@@ -242,6 +243,11 @@ they exceed the budget; older unused entries are evicted first.
 A video wallpaper plays its audio track through the default audio output.
 One renderer serves every monitor, so the track plays once. Generated GIF
 media is silent. Source files remain intact.
+
+Set `audio = false` under `[render]` to keep every wallpaper silent: mpv
+then never selects an audio track (`aid=no`). A file with sound can then
+loop seamlessly, which it otherwise cannot, because audio that ends before
+the video would rush the video's tail on every copy.
 
 ## Span groups
 
@@ -381,6 +387,7 @@ Unknown keys produce a warning.
 | `transcode` | `max_height` | `1440` | 200 to 16384 |
 | `transcode` | `cache_max_mb` | `512` | 0 to 65536 MiB |
 | `render` | `fade_ms` | `250` | 0 to 2000 milliseconds |
+| `render` | `audio` | `true` | Boolean; `false` never plays a wallpaper's audio track |
 | `span` | `groups` | `[]` | At most 4 groups of at most 8 monitors; see [Span groups](#span-groups) |
 
 Numeric values outside these limits use the nearest limit.

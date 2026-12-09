@@ -49,6 +49,8 @@ struct owe_mpv {
     int wakeup_pipe[2];
     /* See no_fence_sync. */
     bool drop_fences;
+    /* Videos play their audio track. Off, mpv never selects one. */
+    bool audio;
     /* Each span group's whole picture, drawn once and sampled by every
      * screen in the group. fresh is cleared when mpv has a new frame. */
     struct span_canvas {
@@ -299,6 +301,7 @@ struct owe_mpv *owe_mpv_new(struct owe_wayland *wl) {
         return NULL;
     }
     m->wl = wl;
+    m->audio = true;
     gl_params.get_proc_address_ctx = m;
     vendor = (const char *)glGetString(GL_VENDOR);
     renderer = (const char *)glGetString(GL_RENDERER);
@@ -464,7 +467,7 @@ void owe_mpv_free(struct owe_mpv *m) {
  * file (finding stream info decoded frames and took up to 300 ms), and it
  * opens local files of those containers only, so a playlist or a FIFO can't
  * block the renderer. */
-static double loop_copy_length(const char *path) {
+static double loop_copy_length(const char *path, bool with_audio) {
     AVFormatContext *fmt = NULL;
     AVDictionary *options = NULL;
     AVPacket *packet;
@@ -483,7 +486,7 @@ static double loop_copy_length(const char *path) {
     for (unsigned i = 0; i < fmt->nb_streams; i++) {
         AVStream *stream = fmt->streams[i];
         enum AVMediaType type = stream->codecpar->codec_type;
-        if (type == AVMEDIA_TYPE_AUDIO) audio = true;
+        if (type == AVMEDIA_TYPE_AUDIO && with_audio) audio = true;
         if (video < 0 && type == AVMEDIA_TYPE_VIDEO && !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC)) {
             video = (int)i;
         }
@@ -553,7 +556,7 @@ int owe_mpv_load(struct owe_mpv *m, const char *path, bool loop) {
     if (!m || !path || !*path) {
         return -1;
     }
-    if (loop && (length = loop_copy_length(path)) > 0 && (edl = loop_edl(path, &copies))) {
+    if (loop && (length = loop_copy_length(path, m->audio)) > 0 && (edl = loop_edl(path, &copies))) {
         cmd[1] = edl;
     }
     mpv_set_property_string(m->handle, "loop-file", loop ? "inf" : "no");
@@ -608,6 +611,15 @@ void owe_mpv_set_paused(struct owe_mpv *m, bool paused) {
     m->paused = paused;
     m->pause_known = true;
     OWE_INFO("mpv %s", paused ? "paused" : "resumed");
+}
+
+void owe_mpv_set_audio(struct owe_mpv *m, bool on) {
+    if (!m || m->audio == on) {
+        return;
+    }
+    m->audio = on;
+    mpv_set_property_string(m->handle, "aid", on ? "auto" : "no");
+    OWE_INFO("audio %s", on ? "on" : "off");
 }
 
 void owe_mpv_set_muted(struct owe_mpv *m, bool muted) {

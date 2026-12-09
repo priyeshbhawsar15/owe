@@ -30,6 +30,8 @@ cache_max_mb = 512
 # Fade in milliseconds for renderer stills, such as a battery poster.
 # 0 disables the fade.
 fade_ms = 250
+# false keeps every wallpaper silent and lets a file with sound loop seamlessly.
+# audio = true
 
 [span]
 # Monitors drawn as one picture: a video or still is cropped once to cover the

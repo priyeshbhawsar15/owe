@@ -22,6 +22,7 @@ void owe_config_defaults(owe_config_t *cfg) {
     cfg->transcode_max_height = 1440;
     cfg->cache_max_mb = 512;
     cfg->fade_ms = 250;
+    cfg->render_audio = true;
 }
 
 static bool parse_bool(const char *v, bool *out) {
@@ -230,6 +231,9 @@ static bool apply_value(owe_config_t *cfg, const char *section, const char *key,
     } else if (strcmp(section, "render") == 0) {
         if (strcmp(key, "fade_ms") == 0) {
             return parse_int(value, &cfg->fade_ms);
+        }
+        if (strcmp(key, "audio") == 0) {
+            return parse_bool(value, &cfg->render_audio);
         }
     }
     OWE_WARN("unknown config key %s.%s", section[0] ? section : "(top)", key);

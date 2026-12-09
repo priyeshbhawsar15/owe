@@ -13,6 +13,8 @@ int owe_mpv_load(struct owe_mpv *m, const char *path, bool loop);
 void owe_mpv_stop(struct owe_mpv *m);
 void owe_mpv_set_paused(struct owe_mpv *m, bool paused);
 void owe_mpv_set_muted(struct owe_mpv *m, bool muted);
+/* Off: wallpaper videos never select an audio track. */
+void owe_mpv_set_audio(struct owe_mpv *m, bool on);
 bool owe_mpv_eof(struct owe_mpv *m);
 
 bool owe_mpv_has_video(struct owe_mpv *m);

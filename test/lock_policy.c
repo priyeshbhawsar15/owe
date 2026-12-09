@@ -82,6 +82,7 @@ bool owed_supervisor_starting(struct owed_supervisor *s) { return s->late_ready;
 static int intro_show_calls;
 int owed_supervisor_intro_show(struct owed_supervisor *s) { (void)s; intro_show_calls++; return 0; }
 int owed_supervisor_fade(struct owed_supervisor *s, int ms) { (void)s; (void)ms; return 0; }
+int owed_supervisor_audio(struct owed_supervisor *s, bool on) { (void)s; (void)on; return 0; }
 
 static int shell_plugin_calls;
 static bool shell_plugin_enabled;
