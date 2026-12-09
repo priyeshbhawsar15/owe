@@ -5,6 +5,8 @@
 #include <unistd.h>
 
 #include "config.h"
+#include "span.h"
+#include "yyjson.h"
 #include "shell.h"
 #include "strutil.h"
 #include "xdg.h"
@@ -195,6 +197,91 @@ static void test_config_span_invalid(void) {
     CHECK(cfg.span_group_count == 0, "span still unchanged");
 }
 
+
+static const char *DESK_MONITORS =
+    "[{\"name\":\"DP-6\",\"description\":\"Wide Main\",\"x\":0,\"y\":0,\"width\":3840,"
+    "\"height\":2160,\"scale\":1.5,\"transform\":0,\"disabled\":false},"
+    "{\"name\":\"DP-5\",\"description\":\"Lenovo A\",\"x\":2560,\"y\":0,\"width\":1920,"
+    "\"height\":1080,\"scale\":1,\"transform\":1,\"disabled\":false},"
+    "{\"name\":\"DP-4\",\"description\":\"Lenovo B\",\"x\":3640,\"y\":0,\"width\":1920,"
+    "\"height\":1080,\"scale\":1,\"transform\":3,\"disabled\":%s}]";
+
+static size_t layout(const char *monitors_json, const char *config, owe_span_slice_t *out) {
+    owe_config_t cfg;
+    yyjson_doc *doc = yyjson_read(monitors_json, strlen(monitors_json), 0);
+    size_t n;
+    owe_config_defaults(&cfg);
+    if (load_text(&cfg, config) != 0) return 99;
+    n = owe_span_layout(yyjson_doc_get_root(doc), &cfg, out, 8);
+    yyjson_doc_free(doc);
+    return n;
+}
+
+static bool near(double a, double b) { return a - b < 1e-4 && b - a < 1e-4; }
+
+static bool slice_is(const owe_span_slice_t *s, const char *name, double x, double y, double w,
+                     double h) {
+    return strcmp(s->name, name) == 0 && s->group == 0 && near(s->x, x) && near(s->y, y) &&
+           near(s->w, w) && near(s->h, h);
+}
+
+static void test_span_layout_desk(void) {
+    char json[1024];
+    owe_span_slice_t s[8];
+    snprintf(json, sizeof(json), DESK_MONITORS, "false");
+    size_t n = layout(json, "[span]\ngroups = [[\"Lenovo A\", \"Lenovo B\"]]\n", s);
+    CHECK(n == 2, "two slices for the portrait pair");
+    CHECK(n == 2 && slice_is(&s[0], "DP-5", 0, 0, 0.5, 1), "left portrait is the left half");
+    CHECK(n == 2 && slice_is(&s[1], "DP-4", 0.5, 0, 0.5, 1), "right portrait is the right half");
+}
+
+static void test_span_layout_names(void) {
+    char json[1024];
+    owe_span_slice_t s[8];
+    snprintf(json, sizeof(json), DESK_MONITORS, "false");
+    size_t n = layout(json, "[span]\ngroups = [[\"DP-5\", \"DP-4\"]]\n", s);
+    CHECK(n == 2 && slice_is(&s[0], "DP-5", 0, 0, 0.5, 1) &&
+              slice_is(&s[1], "DP-4", 0.5, 0, 0.5, 1),
+          "connectors match like descriptions");
+}
+
+static void test_span_layout_missing_member(void) {
+    char json[1024];
+    owe_span_slice_t s[8];
+    snprintf(json, sizeof(json), DESK_MONITORS, "true");
+    CHECK(layout(json, "[span]\ngroups = [[\"Lenovo A\", \"Lenovo B\"]]\n", s) == 0,
+          "a group with one monitor on draws nothing spanned");
+}
+
+static void test_span_layout_no_match(void) {
+    char json[1024];
+    owe_span_slice_t s[8];
+    snprintf(json, sizeof(json), DESK_MONITORS, "false");
+    CHECK(layout(json, "[span]\ngroups = [[\"X\", \"Y\"]]\n", s) == 0, "unknown names match nothing");
+    CHECK(layout(json, "[render]\nfade_ms = 1\n", s) == 0, "no groups, no slices");
+}
+
+static void test_span_layout_mixed_scale(void) {
+    owe_span_slice_t s[8];
+    const char *json =
+        "[{\"name\":\"A\",\"description\":\"\",\"x\":0,\"y\":0,\"width\":2880,\"height\":1620,"
+        "\"scale\":1.5,\"transform\":0},"
+        "{\"name\":\"B\",\"description\":\"\",\"x\":1920,\"y\":0,\"width\":1920,\"height\":1080,"
+        "\"scale\":1,\"transform\":0}]";
+    size_t n = layout(json, "[span]\ngroups = [[\"A\", \"B\"]]\n", s);
+    CHECK(n == 2 && slice_is(&s[0], "A", 0, 0, 0.5, 1) && slice_is(&s[1], "B", 0.5, 0, 0.5, 1),
+          "logical sizes, not buffer sizes, place the slices");
+}
+
+static void test_span_cover_uv(void) {
+    float ou, ov, su, sv;
+    owe_span_cover_uv(1920, 1080, 2160.0 / 1920.0, 0, 0, 0.5, 1, &ou, &ov, &su, &sv);
+    CHECK(near(sv, 1) && near(ov, 0), "full height");
+    CHECK(near(su, 0.316406) && near(ou, 0.183594), "left half of the centre crop");
+    owe_span_cover_uv(1920, 1080, 2160.0 / 1920.0, 0.5, 0, 0.5, 1, &ou, &ov, &su, &sv);
+    CHECK(near(su, 0.316406) && near(ou, 0.5), "right half starts at the middle");
+}
+
 static void test_theme_loop_for(void) {
     char dir[] = "/tmp/owe-loop-test-XXXXXX", path[512], loop[512];
     FILE *f;
@@ -239,6 +326,12 @@ int main(void) {
     test_config_span_multiline();
     test_config_span_invalid();
     test_config_span_json();
+    test_span_layout_desk();
+    test_span_layout_names();
+    test_span_layout_missing_member();
+    test_span_layout_no_match();
+    test_span_layout_mixed_scale();
+    test_span_cover_uv();
     test_theme_loop_for();
     test_shell_reply_accepted();
     if (failures == 0) {

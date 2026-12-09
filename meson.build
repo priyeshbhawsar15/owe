@@ -78,6 +78,7 @@ common_sources = files(
   'src/common/xdg.c',
   'src/common/strutil.c',
   'src/common/config.c',
+  'src/common/span.c',
   'src/common/common_ipc.c',
   'src/common/json.c',
   'src/common/display_state.c',
