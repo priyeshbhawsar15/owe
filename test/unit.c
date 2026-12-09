@@ -81,7 +81,7 @@ static void test_config_defaults(void) {
     CHECK(cfg.render_audio, "default audio on");
 }
 
-static bool load_text(owe_config_t *cfg, const char *text) {
+static bool load_audio_config(owe_config_t *cfg, const char *text) {
     char path[] = "/tmp/owe-config-audio-XXXXXX";
     int fd = mkstemp(path);
     FILE *f;
@@ -98,9 +98,9 @@ static bool load_text(owe_config_t *cfg, const char *text) {
 
 static void test_config_audio(void) {
     owe_config_t cfg;
-    CHECK(load_text(&cfg, "[render]\naudio = false\n") && !cfg.render_audio, "audio = false");
-    CHECK(load_text(&cfg, "[render]\naudio = true\n") && cfg.render_audio, "audio = true");
-    CHECK(!load_text(&cfg, "[render]\naudio = maybe\n"), "audio = maybe is invalid");
+    CHECK(load_audio_config(&cfg, "[render]\naudio = false\n") && !cfg.render_audio, "audio = false");
+    CHECK(load_audio_config(&cfg, "[render]\naudio = true\n") && cfg.render_audio, "audio = true");
+    CHECK(!load_audio_config(&cfg, "[render]\naudio = maybe\n"), "audio = maybe is invalid");
 }
 
 static void test_config_multiline(void) {
