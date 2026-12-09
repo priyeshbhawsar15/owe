@@ -78,6 +78,29 @@ static void test_config_defaults(void) {
     CHECK(cfg.gif_crf == 20, "default gif crf");
     CHECK(cfg.cache_max_mb == 512, "default cache budget");
     CHECK(cfg.fade_ms == 250, "default fade");
+    CHECK(cfg.render_audio, "default audio on");
+}
+
+static bool load_text(owe_config_t *cfg, const char *text) {
+    char path[] = "/tmp/owe-config-audio-XXXXXX";
+    int fd = mkstemp(path);
+    FILE *f;
+    bool ok;
+    CHECK(fd >= 0, "mkstemp");
+    f = fdopen(fd, "w");
+    fputs(text, f);
+    fclose(f);
+    owe_config_defaults(cfg);
+    ok = owe_config_load(cfg, path) == 0;
+    unlink(path);
+    return ok;
+}
+
+static void test_config_audio(void) {
+    owe_config_t cfg;
+    CHECK(load_text(&cfg, "[render]\naudio = false\n") && !cfg.render_audio, "audio = false");
+    CHECK(load_text(&cfg, "[render]\naudio = true\n") && cfg.render_audio, "audio = true");
+    CHECK(!load_text(&cfg, "[render]\naudio = maybe\n"), "audio = maybe is invalid");
 }
 
 static void test_config_multiline(void) {
@@ -164,6 +187,7 @@ int main(void) {
     test_kind();
     test_trim();
     test_config_defaults();
+    test_config_audio();
     test_config_load();
     test_config_multiline();
     test_theme_loop_for();

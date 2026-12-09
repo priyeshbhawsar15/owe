@@ -638,6 +638,14 @@ int main(void) {
         await_position(0.5);
         verify(owe_mpv_ready(app.mpv) && owe_mpv_loop_copies(app.mpv) == 1 && owe_mpv_time_pos(app.mpv) > 0.5,
                "a looping video with an audio track plays on its own");
+        /* With audio off the track is never played, so it cannot rush the
+         * tail and the file loops as copies. */
+        command("{\"cmd\":\"audio\",\"on\":false}");
+        command(line);
+        await_video();
+        verify(owe_mpv_ready(app.mpv) && owe_mpv_loop_copies(app.mpv) > 1,
+               "with audio off, a video with an audio track loops as copies");
+        command("{\"cmd\":\"audio\",\"on\":true}");
         unlink(sound);
     }
 

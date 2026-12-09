@@ -13,6 +13,7 @@ typedef struct owe_config {
     int transcode_max_height;
     int cache_max_mb;
     int fade_ms;
+    bool render_audio;
     char blocklist[16][64];
     int blocklist_count;
 } owe_config_t;

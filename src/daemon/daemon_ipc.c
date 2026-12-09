@@ -131,14 +131,15 @@ static void handle_config(struct owe_ipc_client *c) {
                  "\"battery_poster\":%s,\"battery_mode\":\"%s\","
                  "\"gif_fps\":%d,\"gif_crf\":%d,"
                  "\"max_width\":%d,\"max_height\":%d,\"cache_max_mb\":%d,"
-                 "\"fade_ms\":%d,\"blocklist_count\":%d,\"blocklist\":%s}",
+                 "\"fade_ms\":%d,\"audio\":%s,\"blocklist_count\":%d,\"blocklist\":%s}",
                  app->config.pause_fullscreen ? "true" : "false",
                  app->config.pause_occupied_workspace ? "true" : "false",
                  app->config.battery_poster ? "true" : "false", app->config.battery_mode,
                  app->config.gif_fps,
                  app->config.gif_crf, app->config.transcode_max_width,
                  app->config.transcode_max_height, app->config.cache_max_mb,
-                 app->config.fade_ms, app->config.blocklist_count, blocklist) >= 0) {
+                 app->config.fade_ms, app->config.render_audio ? "true" : "false",
+                 app->config.blocklist_count, blocklist) >= 0) {
         owe_ipc_client_send(c, line);
     }
     free(line);
@@ -296,6 +297,7 @@ static void handle_command(void *context, struct owe_ipc_client *c, const char *
             app->config = next;
             owed_transcode_set_cache_limit(app->config.cache_max_mb);
             owed_supervisor_fade(app->supervisor, app->config.fade_ms);
+            owed_supervisor_audio(app->supervisor, app->config.render_audio);
             owed_app_on_policy_changed();
             send_ok(c, NULL);
         } else {

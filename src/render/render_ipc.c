@@ -443,6 +443,15 @@ static void handle_command(void *context, struct owe_ipc_client *c, const char *
             owe_wayland_set_skipped(app->wl, names);
         }
         send_ok(c, NULL);
+    } else if (strcmp(cmd, "audio") == 0) {
+        yyjson_val *von = yyjson_obj_get(root, "on");
+        if (!yyjson_is_bool(von)) {
+            send_err(c, "audio needs a boolean on");
+            yyjson_doc_free(doc);
+            return;
+        }
+        if (app) owe_mpv_set_audio(app->mpv, yyjson_get_bool(von));
+        send_ok(c, NULL);
     } else if (strcmp(cmd, "fade") == 0) {
         yyjson_val *vms = yyjson_obj_get(root, "ms");
         if (app && vms && yyjson_is_int(vms) && yyjson_get_sint(vms) >= 0 &&

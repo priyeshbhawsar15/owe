@@ -343,6 +343,10 @@ int owed_supervisor_fade(struct owed_supervisor *s, int ms) {
     return send_ok(s, line);
 }
 
+int owed_supervisor_audio(struct owed_supervisor *s, bool on) {
+    return send_ok(s, on ? "{\"cmd\":\"audio\",\"on\":true}" : "{\"cmd\":\"audio\",\"on\":false}");
+}
+
 int owed_render_is_alive(struct owed_supervisor *s) {
     if (!s || s->child <= 0) {
         return 0;

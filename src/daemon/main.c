@@ -349,6 +349,7 @@ static int ensure_renderer(void) {
     }
     app->renderer_retry_at_ms = 0;
     owed_supervisor_fade(app->supervisor, app->config.fade_ms);
+    owed_supervisor_audio(app->supervisor, app->config.render_audio);
     return 0;
 }
 
@@ -1516,6 +1517,7 @@ void owed_app_on_renderer_restarted(void) {
     g_last_skip[0] = '\0';
     g_skip_synced = false;
     owed_supervisor_fade(g_app.supervisor, g_app.config.fade_ms);
+    owed_supervisor_audio(g_app.supervisor, g_app.config.render_audio);
     owed_app_apply_policy();
 }
 
