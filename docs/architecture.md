@@ -104,6 +104,12 @@ reported. Stills, transition overlays and intro stills use the same blit
 with a uv window that crops the image to the canvas and narrows to the
 member's slice. Outputs without a slice draw exactly as before.
 
+While a group is active the renderer draws stills too, so the shell's own
+background must stay suspended. A restarted shell maps its background layer
+again, unsuspended, above the renderer; the daemon watches Hyprland for
+`openlayer>>omarchy-background` and suspends it again whenever the renderer
+owns the screen.
+
 ## One-shot intros
 
 A still background can play one short intro video at login. The shell

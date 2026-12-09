@@ -28,6 +28,8 @@ struct owed_hypr {
     bool all_monitors_off;
     bool locked;
     bool animations_off;
+    /* The shell mapped its background layer since owed last asked. */
+    bool shell_background_opened;
     int monitor_count;
     char covered[1024];
 };
@@ -287,6 +289,8 @@ int owed_hypr_poll(struct owed_hypr *h) {
                    event_is(event, "monitoradded") || event_is(event, "monitoraddedv2") ||
                    event_is(event, "monitorremoved") || event_is(event, "monitorremovedv2")) {
             need_monitors = true;
+        } else if (strcmp(event, "openlayer>>omarchy-background") == 0) {
+            h->shell_background_opened = true;
         }
         consumed = (size_t)(nl - h->event_buf) + 1;
     }
@@ -307,6 +311,12 @@ bool owed_hypr_locked(struct owed_hypr *h) { return h && h->locked; }
 bool owed_hypr_animations_off(struct owed_hypr *h) { return h && h->animations_off; }
 int owed_hypr_monitor_count(struct owed_hypr *h) { return h ? h->monitor_count : 0; }
 const char *owed_hypr_covered_names(struct owed_hypr *h) { return h ? h->covered : ""; }
+
+bool owed_hypr_take_shell_background_opened(struct owed_hypr *h) {
+    bool opened = h && h->shell_background_opened;
+    if (h) h->shell_background_opened = false;
+    return opened;
+}
 
 yyjson_doc *owed_hypr_monitors_doc(struct owed_hypr *h) {
     return h ? h->monitors_doc : NULL;

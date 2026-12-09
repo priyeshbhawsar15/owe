@@ -1384,6 +1384,17 @@ static void resync_shell(void) {
     OWE_INFO("shell background restored after a failed release");
 }
 
+/* A restarted shell maps its background again, unsuspended, above the
+ * renderer's surfaces. A still would then show the shell's per-monitor crop
+ * instead of the renderer's picture, so suspend it again. */
+static void resuspend_shell(void) {
+    owed_app_t *app = &g_app;
+    if (app->engine != OWE_ENGINE_RENDERER || app->shell_enabled != 0) return;
+    if (owed_shell_plugin_set(false) == 0) {
+        OWE_INFO("shell background came back, suspended it again");
+    }
+}
+
 void owed_app_apply_policy(void) {
     owed_app_t *app = &g_app;
     char cache[PATH_MAX];
@@ -1940,6 +1951,7 @@ int main(int argc, char **argv) {
                 owed_watch_poll(g_app.watch);
             } else if (pfds[i].fd == owed_hypr_event_fd(g_app.hypr)) {
                 owed_hypr_poll(g_app.hypr);
+                if (owed_hypr_take_shell_background_opened(g_app.hypr)) resuspend_shell();
             } else if (pfds[i].fd == owed_ipc_fd(g_app.ipc)) {
                 owed_ipc_accept(g_app.ipc);
             } else if (have_job && job_generation == g_app.source_generation &&
